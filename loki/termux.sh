@@ -53,17 +53,28 @@ if [ -s "$L/boot.key" ]; then
   read -rs KEY <$TTY || true; echo >$TTY
 fi
 if [ -z "$KEY" ] && [ -s "$L/boot.key" ]; then KEY="$(cat "$L/boot.key")"; fi
+while read -rs -t 0.3 _junk <$TTY 2>/dev/null; do :; done
 while [ -z "$KEY" ]; do
   printf 'Tempel LOKI_BOOT_KEY (tidak akan tampil), lalu Enter: ' >$TTY
   read -rs KEY <$TTY || true; echo >$TTY
 done
-KEY="$(printf '%s' "$KEY" | tr -d ' \r\n\t')"
 curl -fsSL "$AKSES_URL" -o "$L/akses.enc" || die "tidak bisa unduh file akses (cek internet)."
 TOKFN='import json,sys
 from cryptography.fernet import Fernet
 k=sys.stdin.read().strip().encode()
 print(json.loads(Fernet(k).decrypt(open(sys.argv[1],"rb").read()))["GITHUB_TOKEN"],end="")'
-T="$(printf '%s' "$KEY" | python -c "$TOKFN" "$L/akses.enc" 2>/dev/null)" || T=""
+T=""; TRY=0
+while :; do
+  KEY="$(printf '%s' "$KEY" | tr -d ' \r\n\t')"
+  [ -n "$KEY" ] && { T="$(printf '%s' "$KEY" | python -c "$TOKFN" "$L/akses.enc" 2>/dev/null)" || T=""; }
+  [ -n "$T" ] && break
+  TRY=$((TRY+1)); [ $TRY -ge 4 ] && break
+  [ -n "$KEY" ] && printf '\033[1;31mKunci belum cocok (coba %s/3).\033[0m\n' "$TRY" >$TTY
+  # buang sisa ketikan lama yang nyangkut, biar tempelan berikutnya masuk utuh
+  while read -rs -t 0.3 _junk <$TTY 2>/dev/null; do :; done
+  printf 'Tempel LOKI_BOOT_KEY lagi (tidak akan tampil), lalu Enter: ' >$TTY
+  read -rs KEY <$TTY || true; echo >$TTY
+done
 [ -n "$T" ] || die "kunci salah (tidak bisa membuka file akses). Cek lagi LOKI_BOOT_KEY."
 printf '%s' "$KEY" > "$L/boot.key"; chmod 600 "$L/boot.key"; rm -f "$L/akses.enc"
 echo "Kunci OK (berakhiran ...${KEY: -4}), disimpan di ~/.loki/boot.key (hanya bisa dibaca Termux)."
