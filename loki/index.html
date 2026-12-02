@@ -210,10 +210,23 @@ function clearStoredKey() {
 }
 
 // ---------- key handling
+// Kunci dari link: #k=<64hex> (juga ter-encode %23k%3D, ada spasi/karakter tak terlihat, atau ?k= di query)
+function extractKey(s) {
+  s = String(s || '');
+  for (let i = 0; i < 3 && s.indexOf('%') >= 0; i++) { try { const d = decodeURIComponent(s.replace(/\+/g, '%2B')); if (d === s) break; s = d; } catch (e) { break; } }
+  s = s.replace(/[\s\u00a0\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060\ufeff]/g, '');
+  let m = s.match(/(?:^|[#?&;\/])k[=:]([0-9a-f]{64})(?![0-9a-f])/i);
+  if (m) return m[1].toLowerCase();
+  m = s.match(/^([0-9a-f]{64})$/i);
+  return m ? m[1].toLowerCase() : null;
+}
 const hp = new URLSearchParams(location.hash.slice(1));
-if (hp.get('k') && /^[0-9a-f]{64}$/i.test(hp.get('k'))) {
-  saveStoredKey(hp.get('k')); hp.delete('k');
-  history.replaceState(null, '', location.pathname + location.search + (hp.toString() ? '#' + hp : ''));
+const linkKey = extractKey(location.hash) || extractKey(location.search);
+if (linkKey) {
+  saveStoredKey(linkKey); hp.delete('k');
+  const qs = new URLSearchParams(location.search); qs.delete('k');
+  const q = qs.toString();
+  history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + (hp.toString() && !/[0-9a-f]{64}/i.test(hp.toString()) ? '#' + hp : ''));
 }
 let KEY = null, UP = null, DOWN = null, es = null, ready = false;
 async function importAes(raw) {
