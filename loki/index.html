@@ -358,6 +358,7 @@ async function onEvent(m) {
   else if (m.t === 'reply') { addBot(m.text, m.rid, true); if (m.tools?.length) { const b = list.querySelector(`.msg.bot[data-rid="${m.rid}"] .b`); const d = document.createElement('div'); d.className = 'tools'; d.textContent = '🛠 ' + [...new Set(m.tools)].join(' · '); b.append(d); } done(m.rid); }
   else if (m.t === 'media') media(m);
   else if (m.t === 'approval') approval(m);
+  else if (m.t === 'cancelled') { if (m.rid && pending[m.rid]) { addBot(m.text || '⛔ Dibatalkan.', m.rid); done(m.rid); } }
   else if (m.t === 'error') { if (m.rid) { addBot('⚠️ ' + m.text, m.rid); done(m.rid); } else addBot('⚠️ ' + m.text); }
 }
 function done(id) { delete pending[id]; busy = Object.keys(pending).length > 0; onInput(); }
@@ -393,7 +394,8 @@ async function submit(extra) {
       : ('Gagal kirim: ' + raw);
     addBot('⚠️ ' + friendly, id); showBanner('err', friendly); done(id);
   }
-  setTimeout(() => { if (pending[id]) { const p = list.querySelector(`.msg.bot[data-rid="${id}"] .pt`); if (p && !p.textContent) p.textContent = 'Masih kerja… (otak gratisan kadang lambat)'; } }, 25000);
+  setTimeout(() => { if (pending[id]) { const p = list.querySelector(`.msg.bot[data-rid="${id}"] .pt`); if (p && !p.textContent) { p.textContent = 'Masih kerja… '; const b = document.createElement('button'); b.textContent = '⛔ Batalkan'; b.style.cssText = 'margin-left:6px;padding:3px 10px;border-radius:10px;border:1px solid #888;background:transparent;color:inherit;font-size:12px'; b.onclick = () => { b.disabled = true; send({ t: 'cancel', rid: id }); setTimeout(() => { if (pending[id]) { addBot('⛔ Dibatalkan. Kalau Loki belum merespons, kirim /batal di Telegram.', id); done(id); } }, 6000); }; p.appendChild(b); } } }, 20000);
+  setTimeout(() => { if (pending[id]) { addBot('⚠️ Tidak ada jawaban setelah 9 menit. Kerjaan dianggap gagal. Coba lagi dengan permintaan lebih kecil, atau kirim /batal di Telegram.', id); done(id); } }, 540000);
 }
 $('att').onclick = () => $('file').click();
 $('file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -421,7 +423,7 @@ $('logout').onclick = () => { if (confirm('Lupakan kunci Loki di perangkat ini?'
 $('lightbox').onclick = () => $('lightbox').style.display = 'none';
 let deferred = null; window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; $('installRow').style.display = 'flex'; });
 $('installBtn').onclick = () => deferred?.prompt();
-if ('serviceWorker' in navigator && !inTG) navigator.serviceWorker.register('sw.js?v=20261121e').catch(() => {});
+if ('serviceWorker' in navigator && !inTG) navigator.serviceWorker.register('sw.js?v=20261203a').catch(() => {});
 
 function showBanner(kind, text) {
   const b = $('banner'), t = $('bannerT'), r = $('bannerRetry');
