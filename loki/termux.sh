@@ -38,8 +38,8 @@ main() {
   say "1/6 Perbarui semua paket Termux (pkg upgrade) - beberapa menit, jangan tutup Termux"
   refresh_pkgs
   say "2/6 Pasang python, git, cryptography"
-  apt_run install python git python-cryptography util-linux coreutils curl procps \
-    || { set_mirror "${MIRRORS%% *}"; apt_run update && apt_run install python git python-cryptography util-linux coreutils curl procps; } \
+  apt_run install python git python-cryptography util-linux coreutils curl procps cronie \
+    || { set_mirror "${MIRRORS%% *}"; apt_run update && apt_run install python git python-cryptography util-linux coreutils curl procps cronie; } \
     || die "pasang paket inti gagal. Coba: termux-change-repo lalu jalankan perintah ini lagi."
   # opsional: tidak wajib untuk chat/kendali/Pararel. Gagal = dilewati, Loki tetap jalan.
   say "   (opsional) ffmpeg & pillow untuk voice note/gambar"
@@ -102,27 +102,14 @@ fi
 python -c "import google.genai, fastapi, uvicorn, bs4, cryptography" || die "modul Python belum lengkap"
 
 say "6/6 Autostart (Termux:Boot) + perintah"
-mkdir -p "$HOME/.termux/boot"
-cat > "$HOME/.termux/boot/start-loki.sh" <<'B'
-#!/data/data/com.termux/files/usr/bin/sh
-termux-wake-lock
-nohup "$HOME/loki-v1/termux/run.sh" >/dev/null 2>&1 &
-B
-chmod 700 "$HOME/.termux/boot/start-loki.sh"
-BIN="$PREFIX/bin"
-printf '#!/data/data/com.termux/files/usr/bin/sh\nnohup "$HOME/loki-v1/termux/run.sh" >/dev/null 2>&1 &\necho "Loki dinyalakan. Log: loki-log"\n' > "$BIN/loki-start"
-printf '#!/data/data/com.termux/files/usr/bin/sh\ntouch "$HOME/.loki/stop"; pkill -f "loki-v1/termux/run.sh"; pkill -f "python render_start.py"; termux-wake-unlock 2>/dev/null; echo "Loki dimatikan (tidak auto-restart sampai loki-start)."\n' > "$BIN/loki-stop"
-printf '#!/data/data/com.termux/files/usr/bin/sh\ntail -n 40 -f "$HOME/.loki/loki.log"\n' > "$BIN/loki-log"
-printf '#!/data/data/com.termux/files/usr/bin/sh\nif pgrep -f "python render_start.py" >/dev/null; then echo "Loki: JALAN"; else echo "Loki: MATI"; fi\ngrep -E "lease|standby|mulai bot|polling|boot.enc" "$HOME/.loki/loki.log" 2>/dev/null | tail -n 5\n' > "$BIN/loki-status"
-printf '#!/data/data/com.termux/files/usr/bin/sh\ncurl -fsSL https://kikiehhh.github.io/loki/termux.sh | bash\n' > "$BIN/loki-update"
-chmod 755 "$BIN"/loki-start "$BIN"/loki-stop "$BIN"/loki-log "$BIN"/loki-status "$BIN"/loki-update
+bash "$R/termux/ensure.sh"   # skrip boot + perintah loki-* + watchdog (crond) dipasang di sana
 
 say "Selesai"
 cat <<'M'
 PENTING - hanya SATU Loki boleh polling Telegram:
   * Loki di box Grok TIDAK ikut kunci otomatis: pastikan sudah mati dulu.
   * Back4app / host lain yang pakai Loki v1 terbaru: otomatis gantian (HP standby sampai host lain berhenti).
-Perintah: loki-start | loki-stop | loki-status | loki-log | loki-update
+Perintah: loki-start | loki-stop | loki-status | loki-log | loki-update | loki-fix
 Wajib sekali: pasang aplikasi Termux:Boot (F-Droid) lalu buka sekali; matikan optimasi baterai untuk Termux & Termux:Boot.
 M
 printf 'Nyalakan Loki sekarang? [y/N] ' >$TTY
