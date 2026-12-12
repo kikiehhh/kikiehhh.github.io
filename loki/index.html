@@ -110,7 +110,7 @@ header .title{flex:1;font-weight:600;white-space:nowrap;overflow:hidden;text-ove
 .banner{display:flex;align-items:center;justify-content:center;gap:10px;padding:8px 12px;font-size:13.5px;background:#141020;border-bottom:1px solid #2a2340;color:#ddd;flex-wrap:wrap;text-align:center}
 .banner.ok{display:none}
 .banner.err{background:#201014;border-color:#4a2020;color:#ffb4b4}
-.banner button{background:#fff;color:#000;border:0;border-radius:8px;padding:5px 12px;font-weight:600;cursor:pointer}
+.banner button,.banner a{background:#fff;color:#000;border:0;border-radius:8px;padding:5px 12px;font-weight:600;cursor:pointer;text-decoration:none}
 @media (max-width: 860px){
   #side{position:fixed;top:0;bottom:0;left:0;transform:translateX(-100%);width:84vw;max-width:320px;padding-top:env(safe-area-inset-top)}
   #app.open #side{transform:none}#app.open #scrim{display:block}
@@ -147,7 +147,7 @@ header .title{flex:1;font-weight:600;white-space:nowrap;overflow:hidden;text-ove
       <div class="title" id="title">Loki</div><span class="dot" id="dot" title="status"></span>
       <button class="ib" id="newChat2" title="Obrolan baru"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg></button>
     </header>
-    <div id="banner"><span id="bannerT">Menyambungkan…</span><button type="button" id="bannerRetry" hidden>Coba lagi</button></div>
+    <div id="banner" class="banner" role="status"><span id="bannerT">Menyambungkan…</span><button type="button" id="bannerRetry" hidden>Coba lagi</button><a id="bannerTelegram" href="https://t.me/Lokixyz_bot" hidden>Buka chat Telegram</a></div>
     <div id="msgs"><div class="wrap" id="list"></div></div>
     <div class="composer"><div class="box">
       <div class="chips" id="chips"></div>
@@ -170,6 +170,30 @@ const CFG = window.LOKI_CONFIG, NTFY = CFG.NTFY;
 const tg = window.Telegram?.WebApp; const inTG = !!(tg && tg.initData);
 if (tg) { try { tg.ready(); tg.expand(); tg.setHeaderColor('#000000'); tg.setBackgroundColor('#000000'); tg.disableVerticalSwipes?.(); } catch (e) {} }
 const $ = id => document.getElementById(id);
+const inLokiBubble = /\bLokiBubble\//i.test(navigator.userAgent);
+const botUrl = 'https://t.me/' + CFG.BOT;
+
+function connectLink(a) {
+  if (a.protocol !== 'https:' && a.protocol !== 'http:') return;
+  // The Android overlay opens external links from its current WebView.
+  a.target = inLokiBubble ? '_self' : '_blank';
+  a.rel = 'noopener';
+  if (!inTG) return;
+  a.addEventListener('click', ev => {
+    try {
+      if (a.hostname === 't.me' && tg.openTelegramLink) tg.openTelegramLink(a.href);
+      else if (tg.openLink) tg.openLink(a.href);
+      else return;
+      ev.preventDefault();
+    } catch (e) { /* Let the browser follow the link if Telegram rejects it. */ }
+  });
+}
+
+for (const id of ['bannerTelegram', 'gateA']) {
+  const a = $(id);
+  a.href = botUrl;
+  connectLink(a);
+}
 const enc = new TextEncoder(), dec = new TextDecoder();
 const b64u = b => { let s = ''; const a = new Uint8Array(b); for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const unb64u = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; const r = atob(s), a = new Uint8Array(r.length); for (let i = 0; i < r.length; i++) a[i] = r.charCodeAt(i); return a; };
@@ -291,7 +315,7 @@ let ST = { threads: [], facts: [], reminders: [], history: [], settings: {} }, w
 const list = $('list'), msgs = $('msgs');
 const md = s => { const h = DOMPurify.sanitize(marked.parse(s || '', { breaks: true, gfm: true }), { ADD_ATTR: ['target'] }); const d = document.createElement('div'); d.innerHTML = h;
   d.querySelectorAll('pre code').forEach(c => { try { hljs.highlightElement(c); } catch (e) {} const b = document.createElement('button'); b.className = 'copy'; b.textContent = 'Salin'; b.onclick = () => { navigator.clipboard?.writeText(c.innerText); b.textContent = 'Tersalin'; setTimeout(() => b.textContent = 'Salin', 1200); }; c.parentElement.append(b); });
-  d.querySelectorAll('a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; a.onclick = ev => { if (tg?.openLink && inTG) { ev.preventDefault(); tg.openLink(a.href); } }; }); return d; };
+  d.querySelectorAll('a[href]').forEach(connectLink); return d; };
 const esc = s => { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; };
 const scroll = () => requestAnimationFrame(() => msgs.scrollTop = msgs.scrollHeight);
 function setDot(c) { $('dot').className = 'dot ' + c; }
@@ -301,7 +325,7 @@ function hero() {
   <div class="sugs">${[['Berita hari ini', 'Rangkum 5 berita utama Indonesia hari ini'], ['Cek harga', 'Harga bitcoin dan emas antam sekarang berapa?'], ['Bikin video', 'Buatkan video pendek tentang manfaat minum air'], ['Riset', 'Riset mendalam: apa itu AI agent, tulis laporan PDF'], ['Pantau', 'Kabarin kalau ada berita tentang teknologi Indonesia']].map(([a, b]) => `<div class="sug" data-q="${esc(b)}"><b>${a}</b>${esc(b)}</div>`).join('')}</div></div>`;
   list.querySelectorAll('.sug').forEach(x => x.onclick = () => { $('t').value = x.dataset.q; onInput(); submit(); });
 }
-function addMe(text, img) { list.querySelector('.hero')?.remove(); const m = document.createElement('div'); m.className = 'msg me'; m.innerHTML = `<div class="b">${img ? `<img src="${img}" style="max-width:220px;border-radius:12px;display:block;margin-bottom:6px">` : ''}${esc(text)}</div>`; list.append(m); scroll(); }
+function addMe(text, img) { list.querySelector('.hero')?.remove(); const m = document.createElement('div'); m.className = 'msg me'; m.innerHTML = `<div class="b">${img ? `<img src="${img}" style="max-width:220px;border-radius:12px;display:block;margin-bottom:6px">` : ''}${esc(text)}</div>`; list.append(m); scroll(); return m; }
 function botShell(id) { list.querySelector('.hero')?.remove(); const m = document.createElement('div'); m.className = 'msg bot'; m.dataset.rid = id || ''; m.innerHTML = `<div class="av logo">L</div><div class="b"><div class="content"></div><div class="media"></div><div class="prog"><span class="dots"><i></i><i></i><i></i></span><span class="pt"></span></div></div>`; list.append(m); scroll(); return m; }
 function addBot(text, id, animate) {
   const m = (id && list.querySelector(`.msg.bot[data-rid="${id}"]`)) || botShell(id); m.querySelector('.prog')?.remove();
@@ -365,10 +389,39 @@ function done(id) { delete pending[id]; busy = Object.keys(pending).length > 0; 
 
 function subscribe() {
   if (es) es.close();
-  es = new EventSource(`${NTFY}/${DOWN}/sse`);
-  es.onopen = () => { setDot('on'); if (!gotState || !es._hello) { es._hello = 1; send({ t: 'hello' }).catch(() => setDot('err')); setTimeout(() => { if (!gotState) send({ t: 'hello' }); }, 6000); } };
-  es.onerror = () => { if (!gotState) { setDot('err'); showBanner('', 'Menyambungkan ulang…'); } };
-  es.onmessage = async e => { try { const ev = JSON.parse(e.data); if (ev.event !== 'message') return; const raw = await payload(ev); if (!raw) return; onEvent(await aesDec(KEY, raw)); } catch (err) { console.warn(err); } };
+  const stream = new EventSource(`${NTFY}/${DOWN}/sse`);
+  es = stream;
+  const waiting = () => es === stream && !ready;
+  const hello = () => {
+    if (waiting() && stream.readyState === EventSource.OPEN) {
+      send({ t: 'hello' }).catch(() => { if (waiting()) setDot('err'); });
+    }
+  };
+  let deadline;
+  stream.onopen = hello;
+  stream.onerror = () => {
+    if (es !== stream) return;
+    setReady(false);
+    if (!$('banner').classList.contains('err')) showBanner('', 'Menyambungkan ulang…');
+    if (!deadline) deadline = setTimeout(() => {
+      deadline = null;
+      if (waiting()) showBanner('err', 'Server Loki belum menjawab. Kamu bisa lanjut lewat chat Telegram.');
+    }, 15000);
+  };
+  stream.onmessage = async e => {
+    try {
+      const ev = JSON.parse(e.data);
+      if (ev.event !== 'message' || es !== stream) return;
+      const raw = await payload(ev);
+      if (!raw || es !== stream) return;
+      const message = await aesDec(KEY, raw);
+      if (es === stream) await onEvent(message);
+    } catch (err) { console.warn(err); }
+  };
+  for (const delay of [6000, 12000]) setTimeout(hello, delay);
+  setTimeout(() => {
+    if (waiting()) showBanner('err', 'Server Loki belum menjawab. Kamu bisa lanjut lewat chat Telegram.');
+  }, 15000);
 }
 
 // ---------- composer
@@ -376,31 +429,50 @@ const ta = $('t');
 function onInput() { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 180) + 'px'; $('s').disabled = !ready || busy || (!ta.value.trim() && !attach); }
 ta.addEventListener('input', onInput);
 ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !/Mobi|Android/i.test(navigator.userAgent)) { e.preventDefault(); submit(); } });
-$('s').onclick = submit;
+$('s').onclick = () => submit();
 async function submit(extra) {
-  const text = ta.value.trim(); if ((!text && !attach && !extra) || busy) return;
+  const draft = ta.value, file = attach;
+  const text = draft.trim(); if ((!text && !file && !extra) || busy) return;
   if (!ready || !isCryptoKey(KEY)) { showBanner('err', 'Belum tersambung ke Loki.'); return; }
   const id = rid(); const msg = { t: 'chat', rid: id, text }; if (gotState && ST.current) msg.thread = ST.current;
-  if (attach?.kind === 'image') { msg.image = attach.b64; msg.image_mime = attach.mime; }
-  if (attach?.kind === 'file') { msg.file = attach.b64; msg.file_name = attach.name; }
+  if (file?.kind === 'image') { msg.image = file.b64; msg.image_mime = file.mime; }
+  if (file?.kind === 'file') { msg.file = file.b64; msg.file_name = file.name; }
   if (extra?.audio) msg.audio = extra.audio;
-  addMe(text || (extra?.audio ? '🎙️ (pesan suara)' : attach ? '📎 ' + attach.name : ''), attach?.kind === 'image' ? attach.url : null);
-  ta.value = ''; attach = null; $('chips').innerHTML = ''; busy = true; pending[id] = 1; onInput();
+  const bubble = addMe(text || (extra?.audio ? '🎙️ (pesan suara)' : file ? '📎 ' + file.name : ''), file?.kind === 'image' ? file.url : null);
+  busy = true; pending[id] = 1; onInput();
   botShell(id); tg?.HapticFeedback?.impactOccurred('light');
   try { await send(msg); } catch (e) {
     const raw = String(e && e.message || e);
     const friendly = /CryptoKey|SubtleCrypto|encrypt|kunci|belum siap/i.test(raw)
       ? 'Belum tersambung dengan aman ke Loki. Ketuk Coba lagi.'
       : ('Gagal kirim: ' + raw);
-    addBot('⚠️ ' + friendly, id); showBanner('err', friendly); done(id);
+    bubble.remove(); addBot('⚠️ ' + friendly, id); showBanner('err', friendly); done(id);
+    return;
   }
+  if (ta.value === draft) ta.value = '';
+  if (attach === file) { attach = null; $('chips').innerHTML = ''; }
+  onInput();
   setTimeout(() => { if (pending[id]) { const p = list.querySelector(`.msg.bot[data-rid="${id}"] .pt`); if (p && !p.textContent) { p.textContent = 'Masih kerja… '; const b = document.createElement('button'); b.textContent = '⛔ Batalkan'; b.style.cssText = 'margin-left:6px;padding:3px 10px;border-radius:10px;border:1px solid #888;background:transparent;color:inherit;font-size:12px'; b.onclick = () => { b.disabled = true; send({ t: 'cancel', rid: id }); setTimeout(() => { if (pending[id]) { addBot('⛔ Dibatalkan. Kalau Loki belum merespons, kirim /batal di Telegram.', id); done(id); } }, 6000); }; p.appendChild(b); } } }, 20000);
   setTimeout(() => { if (pending[id]) { addBot('⚠️ Tidak ada jawaban setelah 9 menit. Kerjaan dianggap gagal. Coba lagi dengan permintaan lebih kecil, atau kirim /batal di Telegram.', id); done(id); } }, 540000);
 }
-$('att').onclick = () => $('file').click();
+if (inLokiBubble) {
+  // This APK has no Android file chooser callback. Telegram can accept files from the phone.
+  const clip = $('att');
+  const link = document.createElement('a');
+  link.className = clip.className;
+  link.id = clip.id;
+  link.href = botUrl;
+  link.title = 'Kirim lampiran lewat Telegram';
+  link.setAttribute('aria-label', link.title);
+  link.append(...clip.childNodes);
+  connectLink(link);
+  clip.replaceWith(link);
+} else {
+  $('att').onclick = () => $('file').click();
+}
 $('file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   if (f.type.startsWith('image/')) { const rd = new FileReader(); rd.onload = () => { const im = new Image(); im.onload = () => { const c = document.createElement('canvas'); const k = Math.min(1, 1280 / Math.max(im.width, im.height)); c.width = im.width * k; c.height = im.height * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); const url = c.toDataURL('image/jpeg', .82); attach = { kind: 'image', url, b64: url.split(',')[1], mime: 'image/jpeg', name: f.name }; chip(); }; im.src = rd.result; }; rd.readAsDataURL(f); }
-  else { if (f.size > 1400000) { alert('File maksimal ±1,4 MB lewat aplikasi. File lebih besar kirim lewat chat Telegram.'); return; } const rd = new FileReader(); rd.onload = () => { attach = { kind: 'file', b64: rd.result.split(',')[1], name: f.name }; chip(); }; rd.readAsDataURL(f); } };
+  else { if (f.size > 1400000) { showBanner('err', 'File lebih dari 1,4 MB. Kirim file ini lewat chat Telegram.'); return; } const rd = new FileReader(); rd.onload = () => { attach = { kind: 'file', b64: rd.result.split(',')[1], name: f.name }; chip(); }; rd.readAsDataURL(f); } };
 function chip() { $('chips').innerHTML = `<div class="chip">${attach.kind === 'image' ? `<img src="${attach.url}">` : '📎'} ${esc(attach.name)} <button class="mini" id="rmA">✕</button></div>`; $('rmA').onclick = () => { attach = null; $('chips').innerHTML = ''; onInput(); }; onInput(); }
 let rec = null;
 $('mic').onclick = async () => {
@@ -423,15 +495,16 @@ $('logout').onclick = () => { if (confirm('Lupakan kunci Loki di perangkat ini?'
 $('lightbox').onclick = () => $('lightbox').style.display = 'none';
 let deferred = null; window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; $('installRow').style.display = 'flex'; });
 $('installBtn').onclick = () => deferred?.prompt();
-if ('serviceWorker' in navigator && !inTG) navigator.serviceWorker.register('sw.js?v=20261203a').catch(() => {});
+if ('serviceWorker' in navigator && !inTG) navigator.serviceWorker.register('sw.js?v=20261212a').catch(() => {});
 
 function showBanner(kind, text) {
-  const b = $('banner'), t = $('bannerT'), r = $('bannerRetry');
+  const b = $('banner'), t = $('bannerT'), r = $('bannerRetry'), a = $('bannerTelegram');
   if (!b) return;
   b.className = 'banner ' + (kind || '');
   b.style.display = (kind === 'ok') ? 'none' : 'flex';
   if (t) t.textContent = text || 'Menyambungkan…';
   if (r) r.hidden = kind !== 'err';
+  if (a) a.hidden = kind !== 'err';
   setDot(kind === 'ok' ? 'on' : kind === 'err' ? 'err' : '');
   onInput();
 }
@@ -439,12 +512,12 @@ function setReady(ok) { ready = !!ok; if (ok) showBanner('ok'); onInput(); }
 $('bannerRetry').onclick = () => boot(true);
 function gate(title, text, retry) {
   $('gateT').textContent = title; $('gateP').innerHTML = text;
-  $('gateA').href = 'https://t.me/' + CFG.BOT; $('gate').style.display = 'flex';
+  $('gate').style.display = 'flex';
   if (retry) { showBanner('err', title); }
 }
 async function boot(isRetry) {
   try {
-    setReady(false); showBanner('', 'Menyambungkan…');
+    gotState = false; setReady(false); showBanner('', 'Menyambungkan…');
     if (isRetry) { $('gate').style.display = 'none'; KEY = UP = DOWN = null; if (es) { try { es.close(); } catch (e) {} es = null; } }
     if (!window.crypto?.subtle) return gate('Browser tidak didukung', 'Butuh HTTPS & browser modern.', true);
     let k = await loadStoredKey();
@@ -466,9 +539,6 @@ async function boot(isRetry) {
     if (!isCryptoKey(KEY)) await useKey(k);
     if (!isCryptoKey(KEY)) throw new Error('Kunci enkripsi gagal disiapkan di browser ini.');
     hero(); subscribe();
-    // Enable sending only after the key is a real CryptoKey (history can arrive a moment later)
-    setReady(true);
-    setTimeout(() => { if (!gotState) showBanner('err', 'Server Loki belum menjawab. Chat Telegram tetap bisa dipakai.'); }, 15000);
   } catch (e) {
     setReady(false);
     gate('Gagal menyambung', esc(e && e.message || e), true);
