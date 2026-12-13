@@ -12,25 +12,45 @@ die(){ printf '\n\033[1;31mGAGAL: %s\033[0m\n' "$*"; exit 1; }
 [ -n "$PREFIX" ] && [ -d /data/data/com.termux ] || die "jalankan di aplikasi Termux (F-Droid)."
 
 
-MIRRORS="https://packages-cf.termux.dev/apt/termux-main https://packages.termux.dev/apt/termux-main https://grimler.se/termux/termux-main https://mirror.accum.se/mirror/termux.dev/apt/termux-main"
-APT_OPTS="-y -o Dpkg::Options::=--force-confnew -o Acquire::Retries=3"
-apt_run(){ DEBIAN_FRONTEND=noninteractive apt-get $APT_OPTS "$@" </dev/null; }
-set_mirror(){ printf 'deb %s stable main\n' "$1" > "$PREFIX/etc/apt/sources.list"; rm -rf "$PREFIX/etc/apt/sources.list.d/"*.list 2>/dev/null || true; }
-# update + upgrade semua paket (wajib: paket lama bikin ffmpeg/lib error). Gagal -> coba mirror lain satu per satu.
+APT_OPTS=(-y -o Dpkg::Options::=--force-confold -o Acquire::Retries=3)
+apt_run(){ DEBIAN_FRONTEND=noninteractive apt-get "${APT_OPTS[@]}" "$@" </dev/null; }
+
+# Existing installs can update code even when optional phone media packages are broken.
+update_existing(){
+  local token header branch
+  command -v git >/dev/null && command -v python >/dev/null && command -v base64 >/dev/null \
+    || die "alat untuk update kode belum siap. Perbaiki paket Termux dulu."
+  branch="$(git -C "$R" symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
+  [ "$branch" = main ] || die "checkout Loki bukan branch main; tidak diubah."
+  git -C "$R" diff --quiet && git -C "$R" diff --cached --quiet \
+    || die "ada perubahan lokal pada kode Loki; tidak ditimpa."
+  [ -r "$R/termux/tok.py" ] && [ -r "$R/boot.enc" ] \
+    || die "file akses instalasi Loki tidak lengkap; data tidak diubah."
+  token="$(python "$R/termux/tok.py" "$R/boot.enc" < "$L/boot.key" 2>/dev/null)" \
+    || die "akses GitHub dari instalasi lama belum bisa dibuka."
+  [ -n "$token" ] || die "akses GitHub dari instalasi lama kosong."
+  header="$(printf 'x-access-token:%s' "$token" | base64 | tr -d '\n')"; unset token
+  GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraHeader \
+    GIT_CONFIG_VALUE_0="Authorization: Basic $header" \
+    git -C "$R" pull --ff-only "https://github.com/$REPO.git" main \
+    || die "update Git gagal; kode/data lokal tidak ditimpa paksa."
+  unset header
+  say "Kode Loki diperbarui. Paket Termux dan data Loki tidak diubah."
+  echo "Untuk memakai versi baru, kirim /restart ke bot yang sedang jalan."
+}
+
 refresh_pkgs(){
-  local ok=0 m
-  if apt_run update && apt_run upgrade; then ok=1; fi
-  if [ $ok = 0 ]; then
-    for m in $MIRRORS; do
-      say "mirror bermasalah, coba: $m"
-      set_mirror "$m"
-      if apt_run update && apt_run upgrade; then ok=1; break; fi
-    done
-  fi
-  [ $ok = 1 ] || die "tidak bisa update paket Termux (internet/mirror). Coba nanti, atau ganti mirror: termux-change-repo."
+  apt_run update || die "gagal memuat daftar paket Termux. Cek internet/mirror dengan termux-change-repo."
+  apt_run --no-remove dist-upgrade \
+    || die "upgrade/konfigurasi paket Termux gagal (lihat error di atas). Bukan otomatis masalah mirror."
 }
 
 main() {
+  if [ -d "$R/.git" ] && [ -s "$L/boot.key" ]; then
+    update_existing
+    return
+  fi
+  [ "${1:-}" != --update-only ] || die "instalasi yang ada tidak lengkap; tidak menjalankan pemasangan ulang."
   TTY=/dev/tty; [ -r $TTY ] || die "butuh terminal interaktif."
   say "Loki v1 - pemasang Termux (v3)"
   termux-wake-lock 2>/dev/null || true
@@ -39,8 +59,7 @@ main() {
   refresh_pkgs
   say "2/6 Pasang python, git, cryptography"
   apt_run install python git python-cryptography util-linux coreutils curl procps cronie \
-    || { set_mirror "${MIRRORS%% *}"; apt_run update && apt_run install python git python-cryptography util-linux coreutils curl procps cronie; } \
-    || die "pasang paket inti gagal. Coba: termux-change-repo lalu jalankan perintah ini lagi."
+    || die "pasang paket inti gagal (lihat baris apt/dpkg di atas)."
   # opsional: tidak wajib untuk chat/kendali/Pararel. Gagal = dilewati, Loki tetap jalan.
   say "   (opsional) ffmpeg & pillow untuk voice note/gambar"
   apt_run install ffmpeg python-pillow || echo "   dilewati: ffmpeg/pillow tidak terpasang (fitur voice note/gambar nonaktif, fitur lain normal)."
@@ -77,15 +96,16 @@ while :; do
 done
 [ -n "$T" ] || die "kunci salah (tidak bisa membuka file akses). Cek lagi LOKI_BOOT_KEY."
 printf '%s' "$KEY" > "$L/boot.key"; chmod 600 "$L/boot.key"; rm -f "$L/akses.enc"
-echo "Kunci OK (berakhiran ...${KEY: -4}), disimpan di ~/.loki/boot.key (hanya bisa dibaca Termux)."
+echo "Kunci akses tersimpan lokal (mode 600)."
 B64="$(printf 'x-access-token:%s' "$T" | base64 | tr -d '\n')"; unset T
 gitauth(){ GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="Authorization: Basic $B64" git "$@"; }
 
 say "4/6 Ambil kode Loki"
 if [ -d "$R/.git" ]; then
-  (cd "$R" && gitauth fetch -q origin main && git reset -q --hard origin/main) || die "git fetch gagal"
+  (cd "$R" && gitauth pull -q --ff-only "https://github.com/$REPO.git" main) || die "git fetch gagal"
 else
-  rm -rf "$R"; gitauth clone -q --depth 20 "https://github.com/$REPO.git" "$R" || die "git clone gagal"
+  [ ! -e "$R" ] || die "folder Loki sudah ada dan bukan checkout Git; tidak dihapus."
+  gitauth clone -q --depth 20 "https://github.com/$REPO.git" "$R" || die "git clone gagal"
 fi
 unset B64
 cd "$R"; chmod +x termux/*.sh
