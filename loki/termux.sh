@@ -22,8 +22,11 @@ update_existing(){
     || die "alat untuk update kode belum siap. Perbaiki paket Termux dulu."
   branch="$(git -C "$R" symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
   [ "$branch" = main ] || die "checkout Loki bukan branch main; tidak diubah."
-  git -C "$R" diff --quiet && git -C "$R" diff --cached --quiet \
-    || die "ada perubahan lokal pada kode Loki; tidak ditimpa."
+  # Installers and Android mounts can differ only in executable mode. Ignore unstaged mode bits,
+  # but still stop for changed contents or any explicit staged change.
+  git -C "$R" -c core.fileMode=false diff --quiet &&
+    git -C "$R" -c core.fileMode=false diff --cached --quiet \
+    || die "ada perubahan isi/staged di kode Loki; tidak ditimpa. Cek dengan git -C ~/loki-v1 -c core.fileMode=false status --short --untracked-files=no."
   [ -r "$R/termux/tok.py" ] && [ -r "$R/boot.enc" ] \
     || die "file akses instalasi Loki tidak lengkap; data tidak diubah."
   token="$(python "$R/termux/tok.py" "$R/boot.enc" < "$L/boot.key" 2>/dev/null)" \
@@ -32,7 +35,7 @@ update_existing(){
   header="$(printf 'x-access-token:%s' "$token" | base64 | tr -d '\n')"; unset token
   GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraHeader \
     GIT_CONFIG_VALUE_0="Authorization: Basic $header" \
-    git -C "$R" pull --ff-only "https://github.com/$REPO.git" main \
+    git -C "$R" -c core.fileMode=false pull --ff-only "https://github.com/$REPO.git" main \
     || die "update Git gagal; kode/data lokal tidak ditimpa paksa."
   unset header
   say "Kode Loki diperbarui. Paket Termux dan data Loki tidak diubah."
